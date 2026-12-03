@@ -1,5 +1,20 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/bumpx/compare/v0.2.35...v0.2.36)
+
+## 🐛 Bug Fixes
+
+- **discovery**: honour negated .gitignore entries the way git does ([54b1901](https://github.com/stacksjs/bumpx/commit/54b1901)) _(by Chris Breuer)_
+
+## 💚 Continuous Integration
+
+- name the Pantry publish token PANTRY_TOKEN ([f1f7450](https://github.com/stacksjs/bumpx/commit/f1f7450)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+- _Chris Breuer_
+
 [Compare changes](https://github.com/stacksjs/bumpx/compare/v0.2.34...v0.2.35)
 
 ## 🐛 Bug Fixes
