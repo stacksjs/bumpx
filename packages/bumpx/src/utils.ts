@@ -86,45 +86,103 @@ function matchesIgnoreGlob(pattern: string, relativePath: string, isDirectory: b
   return false
 }
 
+/**
+ * Whether git would ignore the path under these patterns.
+ *
+ * Git reads an ignore file top to bottom and the LAST pattern that matches a
+ * path decides it; a pattern starting with `!` re-includes what an earlier
+ * one ignored. This used to hand a negation straight to the matcher with its
+ * `!` still on, and Bun.Glob reads a leading `!` as "anything that does NOT
+ * match". So `!packages/ts-maps/test/fixtures/*.gz` - one re-included fixture -
+ * ignored every other path in the repository, including every workspace
+ * manifest. stacksjs/ts-maps v0.5.13 bumped only its root package.json and
+ * published nothing: each package was "already published" at the old version.
+ *
+ * Git also never re-includes a path whose parent directory is ignored, and
+ * neither does this: a negation re-includes only the path it names, and only
+ * when no directory above it is ignored.
+ */
 function shouldIgnorePath(fullPath: string, rootDir: string, patterns: string[], isDirectory = false): boolean {
   const relativePath = relative(rootDir, fullPath).split(sep).join('/')
 
-  for (const pattern of patterns) {
-    if (pattern.startsWith('/')) {
-      const matcher = new Bun.Glob(pattern.slice(1).replace(/\/$/, ''))
-      const segments = relativePath.split('/')
-      const last = segments.length - (pattern.endsWith('/') && !isDirectory ? 1 : 0)
-      for (let length = 1; length <= last; length++) {
-        if (matcher.match(segments.slice(0, length).join('/')))
-          return true
-      }
+  let ignored = false
+  for (const line of patterns) {
+    const negated = line.startsWith('!')
+    // `\!` and `\#` escape a literal leading character.
+    const pattern = negated ? line.slice(1) : line.replace(/^\\([!#])/, '$1')
+    if (!pattern)
       continue
+    if (negated) {
+      if (ignored && matchesIgnorePattern(pattern, relativePath, isDirectory, true) && !ancestorIgnored(relativePath, rootDir, patterns))
+        ignored = false
     }
-    if (pattern.endsWith('/')) {
-      // Directory pattern
-      const dirPattern = pattern.slice(0, -1)
-      if ((isDirectory && relativePath === dirPattern) || relativePath.startsWith(`${dirPattern}/`)) {
-        return true
-      }
-      // Git matches a slashless directory pattern at every depth, including
-      // dependency caches such as packages/zig/zig-pkg/.
-      const directoryNames = relativePath.split('/').slice(0, isDirectory ? undefined : -1)
-      if (!dirPattern.includes('/') && directoryNames.includes(dirPattern))
-        return true
-      if (hasGlob(dirPattern) && matchesIgnoreGlob(dirPattern, relativePath, isDirectory, true))
+    else if (!ignored && matchesIgnorePattern(pattern, relativePath, isDirectory, false)) {
+      ignored = true
+    }
+  }
+  return ignored
+}
+
+/** Whether any directory above the path is itself ignored. */
+function ancestorIgnored(relativePath: string, rootDir: string, patterns: string[]): boolean {
+  const segments = relativePath.split('/')
+  for (let length = 1; length < segments.length; length++) {
+    if (shouldIgnorePath(join(rootDir, ...segments.slice(0, length)), rootDir, patterns, true))
+      return true
+  }
+  return false
+}
+
+/**
+ * Whether one (non-negated) ignore pattern matches the path. With `exact`, the
+ * pattern must name the path itself rather than one of its ancestors, which is
+ * how git applies a negation.
+ */
+function matchesIgnorePattern(pattern: string, relativePath: string, isDirectory: boolean, exact: boolean): boolean {
+  if (exact) {
+    const body = pattern.replace(/^\//, '').replace(/\/$/, '')
+    if (pattern.endsWith('/') && !isDirectory)
+      return false
+    const matcher = new Bun.Glob(body)
+    if (body.includes('/') || pattern.startsWith('/'))
+      return matcher.match(relativePath)
+    return matcher.match(relativePath.split('/').pop()!)
+  }
+
+  if (pattern.startsWith('/')) {
+    const matcher = new Bun.Glob(pattern.slice(1).replace(/\/$/, ''))
+    const segments = relativePath.split('/')
+    const last = segments.length - (pattern.endsWith('/') && !isDirectory ? 1 : 0)
+    for (let length = 1; length <= last; length++) {
+      if (matcher.match(segments.slice(0, length).join('/')))
         return true
     }
-    else {
-      // File or directory pattern
-      const matchesLiteral = pattern.includes('/')
-        ? relativePath === pattern || relativePath.startsWith(`${pattern}/`)
-        : relativePath.split('/').includes(pattern)
-      if (matchesLiteral) {
-        return true
-      }
-      if (hasGlob(pattern) && matchesIgnoreGlob(pattern, relativePath, isDirectory, false))
-        return true
+    return false
+  }
+  if (pattern.endsWith('/')) {
+    // Directory pattern
+    const dirPattern = pattern.slice(0, -1)
+    if ((isDirectory && relativePath === dirPattern) || relativePath.startsWith(`${dirPattern}/`)) {
+      return true
     }
+    // Git matches a slashless directory pattern at every depth, including
+    // dependency caches such as packages/zig/zig-pkg/.
+    const directoryNames = relativePath.split('/').slice(0, isDirectory ? undefined : -1)
+    if (!dirPattern.includes('/') && directoryNames.includes(dirPattern))
+      return true
+    if (hasGlob(dirPattern) && matchesIgnoreGlob(dirPattern, relativePath, isDirectory, true))
+      return true
+  }
+  else {
+    // File or directory pattern
+    const matchesLiteral = pattern.includes('/')
+      ? relativePath === pattern || relativePath.startsWith(`${pattern}/`)
+      : relativePath.split('/').includes(pattern)
+    if (matchesLiteral) {
+      return true
+    }
+    if (hasGlob(pattern) && matchesIgnoreGlob(pattern, relativePath, isDirectory, false))
+      return true
   }
 
   return false
