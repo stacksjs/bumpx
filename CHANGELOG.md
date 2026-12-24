@@ -1,5 +1,15 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/bumpx/compare/v0.2.36...v0.2.37)
+
+## 🐛 Bug Fixes
+
+- **changelog**: build on logsmith 0.2.17, which links authors to their GitHub profiles ([4b98565](https://github.com/stacksjs/bumpx/commit/4b98565)) _(by Chris Breuer)_
+
+## Contributors
+
+- _Chris Breuer_
+
 [Compare changes](https://github.com/stacksjs/bumpx/compare/v0.2.35...v0.2.36)
 
 ## 🐛 Bug Fixes
